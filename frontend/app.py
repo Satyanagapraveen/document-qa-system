@@ -48,6 +48,7 @@ st.markdown("""
         padding: 10px;
         border-radius: 5px;
         font-size: 0.9rem;
+        color: #1f1f1f !important;
     }
     .stAlert {
         margin-top: 1rem;
@@ -214,27 +215,27 @@ def render_sidebar():
     # Token usage
     st.sidebar.markdown("### 🔢 Token Usage")
     tokens = st.session_state.total_tokens
-    st.sidebar.markdown(f"""
-    - **Prompt**: {tokens['prompt_tokens']:,}
-    - **Response**: {tokens['candidates_tokens']:,}
-    - **Total**: {tokens['total_tokens']:,}
-    """)
+    st.sidebar.markdown(f"- **Prompt**: {tokens['prompt_tokens']:,}")
+    st.sidebar.markdown(f"- **Response**: {tokens['candidates_tokens']:,}")
+    st.sidebar.markdown(f"- **Total**: {tokens['total_tokens']:,}")
     
-    # Export button
+    # Action buttons
     st.sidebar.markdown("---")
-    if st.sidebar.button("📥 Export to PDF", use_container_width=True):
-        if st.session_state.messages:
+    
+    # Export to PDF - direct download button
+    if st.session_state.messages:
+        try:
             pdf_content = export_session_pdf(st.session_state.session_id)
             if pdf_content:
                 st.sidebar.download_button(
-                    label="⬇️ Download PDF",
+                    label="📥 Export to PDF",
                     data=pdf_content,
                     file_name=f"session_{st.session_state.session_id[:8]}.pdf",
                     mime="application/pdf",
                     use_container_width=True
                 )
-        else:
-            st.sidebar.warning("No conversation to export")
+        except Exception:
+            pass
     
     # Clear session button
     if st.sidebar.button("🗑️ Clear Session", use_container_width=True):
