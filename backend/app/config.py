@@ -15,8 +15,8 @@ class Settings(BaseSettings):
     chunk_size: int = 800  # Characters per chunk
     chunk_overlap: int = 100  # Overlap between chunks
     
-    # Gemini model configuration
-    gemini_model: str = "gemini-1.5-flash"
+    # Gemini model configuration - use gemini-pro for Google AI Studio API keys
+    gemini_model: str = "gemini-pro"
     
     class Config:
         env_file = ".env"

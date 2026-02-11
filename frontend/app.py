@@ -41,6 +41,7 @@ st.markdown("""
         border-radius: 5px;
         margin: 5px 0;
         font-size: 0.9rem;
+        color: #1f1f1f !important;
     }
     .token-info {
         background-color: #e8f4ea;
@@ -267,13 +268,7 @@ def render_chat():
             if message["role"] == "assistant" and "sources" in message:
                 with st.expander("📚 Source Chunks"):
                     for source in message["sources"]:
-                        st.markdown(f"""
-                        <div class="source-chunk">
-                            <strong>Document:</strong> {source['document_id'][:8]}... | 
-                            <strong>Chunk:</strong> {source['chunk_id']}<br>
-                            {source['text'][:300]}...
-                        </div>
-                        """, unsafe_allow_html=True)
+                        st.info(f"**Document:** {source['document_id'][:8]}... | **Chunk:** {source['chunk_id']}\n\n{source['text'][:300]}...")
     
     # Chat input
     if prompt := st.chat_input("Ask a question about your documents..."):
@@ -314,13 +309,7 @@ def render_chat():
                     if sources:
                         with st.expander("📚 Source Chunks"):
                             for source in sources:
-                                st.markdown(f"""
-                                <div class="source-chunk">
-                                    <strong>Document:</strong> {source['document_id'][:8]}... | 
-                                    <strong>Chunk:</strong> {source['chunk_id']}<br>
-                                    {source['text'][:300]}...
-                                </div>
-                                """, unsafe_allow_html=True)
+                                st.info(f"**Document:** {source['document_id'][:8]}... | **Chunk:** {source['chunk_id']}\n\n{source['text'][:300]}...")
                     
                     # Show token info
                     st.markdown(f"""
