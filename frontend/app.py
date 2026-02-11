@@ -50,9 +50,6 @@ st.markdown("""
         font-size: 0.9rem;
         color: #1f1f1f !important;
     }
-    .stAlert {
-        margin-top: 1rem;
-    }
 </style>
 """, unsafe_allow_html=True)
 
@@ -71,6 +68,8 @@ def init_session_state():
             "candidates_tokens": 0,
             "total_tokens": 0
         }
+    if "pdf_data" not in st.session_state:
+        st.session_state.pdf_data = None
 
 
 def check_api_health() -> bool:
@@ -86,7 +85,7 @@ def upload_document(file) -> Optional[dict]:
     """Upload a document to the API."""
     try:
         files = {"file": (file.name, file.getvalue(), file.type)}
-        response = requests.post(f"{API_URL}/upload", files=files)
+        response = requests.post(f"{API_URL}/upload", files=files, timeout=30)
         
         if response.status_code == 202:
             return response.json()
@@ -101,23 +100,12 @@ def upload_document(file) -> Optional[dict]:
 def check_document_status(document_id: str) -> str:
     """Check the processing status of a document."""
     try:
-        response = requests.get(f"{API_URL}/documents/{document_id}/status")
+        response = requests.get(f"{API_URL}/documents/{document_id}/status", timeout=10)
         if response.status_code == 200:
             return response.json().get("status", "unknown")
         return "error"
     except Exception:
         return "error"
-
-
-def get_document_chunks(document_id: str) -> list:
-    """Get chunks for a document."""
-    try:
-        response = requests.get(f"{API_URL}/documents/{document_id}/chunks")
-        if response.status_code == 200:
-            return response.json().get("chunks", [])
-        return []
-    except Exception:
-        return []
 
 
 def ask_question(session_id: str, document_ids: list, question: str) -> Optional[dict]:
@@ -128,29 +116,29 @@ def ask_question(session_id: str, document_ids: list, question: str) -> Optional
             "document_ids": document_ids,
             "question": question
         }
-        response = requests.post(f"{API_URL}/ask", json=payload)
+        response = requests.post(f"{API_URL}/ask", json=payload, timeout=120)
         
         if response.status_code == 200:
             return response.json()
         else:
             st.error(f"Question failed: {response.json().get('detail', 'Unknown error')}")
             return None
+    except requests.exceptions.Timeout:
+        st.error("Request timed out. The API is taking too long to respond.")
+        return None
     except Exception as e:
         st.error(f"Question error: {str(e)}")
         return None
 
 
-def export_session_pdf(session_id: str) -> Optional[bytes]:
-    """Export the session as a PDF."""
+def fetch_pdf_export(session_id: str) -> Optional[bytes]:
+    """Fetch the PDF export from the API."""
     try:
-        response = requests.get(f"{API_URL}/session/{session_id}/export")
+        response = requests.get(f"{API_URL}/session/{session_id}/export", timeout=30)
         if response.status_code == 200:
             return response.content
-        else:
-            st.error(f"Export failed: {response.json().get('detail', 'Unknown error')}")
-            return None
-    except Exception as e:
-        st.error(f"Export error: {str(e)}")
+        return None
+    except Exception:
         return None
 
 
@@ -219,26 +207,29 @@ def render_sidebar():
     st.sidebar.markdown(f"- **Response**: {tokens['candidates_tokens']:,}")
     st.sidebar.markdown(f"- **Total**: {tokens['total_tokens']:,}")
     
-    # Action buttons
+    # Action buttons section
     st.sidebar.markdown("---")
     
-    # Export to PDF - direct download button
+    # Export PDF section - single download button
     if st.session_state.messages:
-        try:
-            pdf_content = export_session_pdf(st.session_state.session_id)
-            if pdf_content:
-                st.sidebar.download_button(
-                    label="📥 Export to PDF",
-                    data=pdf_content,
-                    file_name=f"session_{st.session_state.session_id[:8]}.pdf",
-                    mime="application/pdf",
-                    use_container_width=True
-                )
-        except Exception:
-            pass
+        # Fetch PDF and show download button directly
+        pdf_content = fetch_pdf_export(st.session_state.session_id)
+        if pdf_content:
+            st.sidebar.download_button(
+                label="📄 Export to PDF",
+                data=pdf_content,
+                file_name=f"conversation_{st.session_state.session_id[:8]}.pdf",
+                mime="application/pdf",
+                use_container_width=True,
+                key="download_pdf"
+            )
+        else:
+            st.sidebar.warning("PDF export unavailable")
+    else:
+        st.sidebar.info("💬 Start a conversation to enable PDF export")
     
     # Clear session button
-    if st.sidebar.button("🗑️ Clear Session", use_container_width=True):
+    if st.sidebar.button("🗑️ Clear Session", use_container_width=True, key="clear_session"):
         st.session_state.session_id = str(uuid.uuid4())
         st.session_state.documents = {}
         st.session_state.messages = []
@@ -247,6 +238,7 @@ def render_sidebar():
             "candidates_tokens": 0,
             "total_tokens": 0
         }
+        st.session_state.pdf_data = None
         st.rerun()
 
 
@@ -266,10 +258,18 @@ def render_chat():
             st.markdown(message["content"])
             
             # Show source chunks for assistant messages
-            if message["role"] == "assistant" and "sources" in message:
+            if message["role"] == "assistant" and "sources" in message and message["sources"]:
                 with st.expander("📚 Source Chunks"):
                     for source in message["sources"]:
                         st.info(f"**Document:** {source['document_id'][:8]}... | **Chunk:** {source['chunk_id']}\n\n{source['text'][:300]}...")
+                
+                # Show token info if available
+                if "tokens" in message:
+                    st.markdown(f"""
+                    <div class="token-info">
+                        🔢 Tokens used: {message['tokens']} | 📦 Batch size: {message.get('batch_size', 'N/A')}
+                    </div>
+                    """, unsafe_allow_html=True)
     
     # Chat input
     if prompt := st.chat_input("Ask a question about your documents..."):
@@ -285,6 +285,9 @@ def render_chat():
         
         # Add user message
         st.session_state.messages.append({"role": "user", "content": prompt})
+        
+        # Clear cached PDF when new message is added
+        st.session_state.pdf_data = None
         
         with st.chat_message("user"):
             st.markdown(prompt)
@@ -303,6 +306,7 @@ def render_chat():
                     sources = response.get("source_chunks", [])
                     tokens_used = response.get("tokens_used", {})
                     batch_size = response.get("batch_size", 0)
+                    total_tokens = tokens_used.get('total_tokens', 0)
                     
                     st.markdown(answer)
                     
@@ -315,8 +319,7 @@ def render_chat():
                     # Show token info
                     st.markdown(f"""
                     <div class="token-info">
-                        🔢 Tokens used: {tokens_used.get('total_tokens', 0)} | 
-                        📦 Batch size: {batch_size}
+                        🔢 Tokens used: {total_tokens} | 📦 Batch size: {batch_size}
                     </div>
                     """, unsafe_allow_html=True)
                     
@@ -324,15 +327,23 @@ def render_chat():
                     st.session_state.messages.append({
                         "role": "assistant",
                         "content": answer,
-                        "sources": sources
+                        "sources": sources,
+                        "tokens": total_tokens,
+                        "batch_size": batch_size
                     })
                     
                     # Update token count
                     st.session_state.total_tokens["prompt_tokens"] += tokens_used.get("prompt_tokens", 0)
                     st.session_state.total_tokens["candidates_tokens"] += tokens_used.get("candidates_tokens", 0)
-                    st.session_state.total_tokens["total_tokens"] += tokens_used.get("total_tokens", 0)
+                    st.session_state.total_tokens["total_tokens"] += total_tokens
                 else:
-                    st.error("Failed to get response from the API")
+                    error_msg = "Failed to get response from the API"
+                    st.error(error_msg)
+                    st.session_state.messages.append({
+                        "role": "assistant",
+                        "content": error_msg,
+                        "sources": []
+                    })
 
 
 def main():
